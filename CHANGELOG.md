@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+
+- Add `agent-sync migrate codex <peer>` to inspect both endpoints by default and explicitly migrate with `--apply`, using official Codex tooling. Support scoped `--thread` selection and existing root/transport overrides.
+- Check writers and stale plans, back up both endpoints before writes, retain recovery journals on failure, and independently verify migrated sessions and unchanged unselected content. Migration never runs implicitly during sync.
+- Show root-specific migration commands directly in sync conflict guidance. Memory choices remain part of the subsequent sync.
+- Helper protocol 9 adds typed migration operations. Older transaction journals default to sync; migration records are distinguished explicitly.
+- Validated with 133 tests, formatting, Clippy, and an isolated end-to-end migration using the installed official Codex runtime.
+
 ## 0.9.0
 
 - Automatically defer Claude active session bundles and affected project memory/shared indexes, using live process registries and actual lsof access fields. Preserve writer rechecks, selected backups, stale-plan checks, and recovery gates.
