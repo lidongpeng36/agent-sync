@@ -124,7 +124,29 @@ strategy. The coordinator reports affected endpoint counts and real synchronized
 roots with official inspection/apply instructions; it skips interactive choices
 until migration is complete. Unknown headers retain full-record comparison, and
 active exclusions still take precedence. No migration subprocess runs during
-planning or apply; format conversion stays outside the sync transaction.
+sync planning or sync apply; format conversion stays outside that transaction.
+
+The separate `migration` module implements `migrate codex <peer>`. It inspects
+official `codex migrate-rollouts --json` reports and validates their identities,
+paths and statuses against fresh inventories. Apply acquires the existing paired
+locks in node-ID order, rejects outstanding journals and stale plans, and checks
+both thread locks and full-root lsof writers before backup and again before writes.
+Both endpoint backups and journals precede official migration. Protocol 9 adds
+typed migration inspection, checking, backup, apply and verification operations;
+there is still no arbitrary remote command. Root-scoped official subprocesses
+have bounded time/output, private diagnostics and argument-based thread selection.
+
+Migration journals explicitly carry `operation=codex_migration` (older journals
+default to sync) and use the existing prepared/local_applied/remote_applied/verified
+recovery phases. During migration the result hash initially records the source
+generation; after independent final verification it records the hash of the two
+endpoint content hashes, not a shared sync manifest. No checkpoint or memory
+baseline is published. Verification checks all validated session identities and
+paths, selected paginated formats, and byte-exact unselected content. Versioned
+root SQLite files and companions are backed up locally before official mutation;
+they never cross endpoints. Failure retains backups and journals; success retains
+the migration backups separately from ordinary sync retention. A subsequent sync
+preview is still required to compare histories and resolve memory choices.
 
 Codex catalog repair is a typed, root-scoped helper operation (protocol 8).
 Explicit thread/read calls repair missing rows that list scans can omit. It runs

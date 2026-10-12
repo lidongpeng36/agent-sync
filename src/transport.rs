@@ -295,8 +295,12 @@ impl SshTransport {
         }
         let describe = |journal: &crate::state::TransactionJournal| {
             format!(
-                "id={}, phase={:?}, local_backup={}, remote_backup={}",
-                journal.transaction_id, journal.phase, journal.local_backup, journal.remote_backup
+                "id={}, operation={:?}, phase={:?}, local_backup={}, remote_backup={}",
+                journal.transaction_id,
+                journal.operation,
+                journal.phase,
+                journal.local_backup,
+                journal.remote_backup
             )
         };
         let detail = match (local.as_ref(), remote.as_ref()) {

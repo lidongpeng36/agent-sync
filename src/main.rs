@@ -5,6 +5,7 @@ mod core;
 mod memory_consistency;
 mod memory_merge;
 mod memory_resolver;
+mod migration;
 mod remote;
 mod state;
 mod transport;
@@ -57,6 +58,8 @@ Examples:\n  agent-sync sync claude mini -o sessions\n  agent-sync s claude -f d
         after_help = "Examples:\n  agent-sync doctor claude mini\n  agent-sync d claude       # uses default_peer"
     )]
     Doctor(TargetArgs),
+    /// Inspect or migrate Codex history on both endpoints using official Codex tooling.
+    Migrate(MigrateArgs),
     /// Export portable local sessions/memory into one checksummed archive.
     Export(ExportArgs),
     /// Validate, preview, or apply one portable local archive.
@@ -132,6 +135,24 @@ struct SyncArgs {
     /// Resolve irreconcilable conflicts by asking or preferring one side.
     #[arg(short = 's', long, value_enum)]
     conflict_strategy: Option<ConflictStrategy>,
+}
+
+#[derive(Args)]
+struct MigrateArgs {
+    #[command(flatten)]
+    target: TargetArgs,
+    /// Migrate after writer checks and backups. Without this flag the command is read-only.
+    #[arg(short = 'a', long)]
+    apply: bool,
+    /// Confirm migration non-interactively; never bypasses safety checks.
+    #[arg(short = 'y', long, requires = "apply")]
+    yes: bool,
+    /// Restrict both endpoints to these session IDs (repeat to select several).
+    #[arg(long, value_parser = migration::parse_thread)]
+    thread: Vec<String>,
+    /// Use the same state directory as sync --cache-dir.
+    #[arg(short = 'C', long)]
+    cache_dir: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -387,6 +408,39 @@ fn run() -> Result<i32> {
             let adapter = adapter_for(agent);
             adapter.doctor(&local, &remote, &transport)?;
             println!("doctor: {agent} on {peer} is ready");
+            Ok(0)
+        }
+        Command::Migrate(args) => {
+            let config = Config::load(cli.config.as_deref())?;
+            let (agent, local, remote, transport, _) = resolve_target(&args.target, &config)?;
+            if agent != AgentKind::Codex {
+                bail!("migrate currently supports only codex");
+            }
+            let state = match args.cache_dir {
+                Some(path) => path,
+                None => state::default_state_root()?,
+            };
+            let plan = migration::prepare(&local, &remote, &transport, &args.thread, &state)?;
+            plan.print(&transport.host);
+            if !args.apply {
+                return Ok(0);
+            }
+            if !args.yes && !plan.is_empty() {
+                if !io::stdin().is_terminal() {
+                    bail!("--apply requires a TTY or explicit --yes");
+                }
+                print!("Back up both endpoints and migrate the listed sessions? [y/N] ");
+                io::stdout().flush()?;
+                let mut answer = String::new();
+                io::stdin().read_line(&mut answer)?;
+                if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                    return Err(Cancelled.into());
+                }
+            }
+            migration::apply(plan, &transport, &state)?;
+            println!(
+                "Migration verified on both endpoints. Rerun the original sync command without --apply, then review content choices before applying."
+            );
             Ok(0)
         }
         Command::Sync(args) => {

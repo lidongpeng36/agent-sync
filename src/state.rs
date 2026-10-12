@@ -34,8 +34,18 @@ pub enum TransactionPhase {
     Verified,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransactionOperation {
+    #[default]
+    Sync,
+    CodexMigration,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct TransactionJournal {
+    #[serde(default)]
+    pub operation: TransactionOperation,
     pub version: u32,
     pub transaction_id: String,
     pub agent: String,
@@ -79,6 +89,7 @@ impl TransactionJournal {
         }
         digest.update(started_at_ms.to_le_bytes());
         Self {
+            operation: TransactionOperation::Sync,
             version: TRANSACTION_VERSION,
             transaction_id: hex::encode(digest.finalize()),
             agent: agent.to_owned(),
@@ -314,6 +325,7 @@ pub fn save_transaction(root: &Path, journal: &TransactionJournal) -> Result<()>
         .persist(&path)
         .map_err(|error| error.error)
         .with_context(|| format!("install transaction journal {}", path.display()))?;
+    File::open(parent)?.sync_all()?;
     Ok(())
 }
 
@@ -456,6 +468,11 @@ mod tests {
             "/tmp/remote-backup",
         );
         save_transaction(temp.path(), &journal).unwrap();
+        // Journals from protocol 8 predate the explicit migration operation.
+        let mut legacy = serde_json::to_value(&journal).unwrap();
+        legacy.as_object_mut().unwrap().remove("operation");
+        let loaded: TransactionJournal = serde_json::from_value(legacy).unwrap();
+        assert_eq!(loaded.operation, TransactionOperation::Sync);
         assert_eq!(
             load_transaction(temp.path(), "codex")
                 .unwrap()

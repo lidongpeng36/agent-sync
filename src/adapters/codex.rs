@@ -808,6 +808,25 @@ fn history_format(lines: &[Vec<u8>]) -> Result<Option<HistoryFormat>> {
     )
 }
 
+/// Validated identity, relative path, and format for the migration coordinator.
+pub(crate) fn migration_sessions(root: &Path) -> Result<BTreeMap<String, (String, String)>> {
+    scan_sessions(root, &BTreeSet::new())?
+        .into_iter()
+        .map(|(id, session)| {
+            let format = session
+                .history_format
+                .context("unknown Codex history format; update agent-sync before migrating")?;
+            Ok((
+                id,
+                (
+                    session.relative.to_string_lossy().into_owned(),
+                    format.name().to_owned(),
+                ),
+            ))
+        })
+        .collect()
+}
+
 fn add_migration_guidance(
     report: &mut PlanReport,
     conflicts: &[CodexConflict],
@@ -825,6 +844,20 @@ fn add_migration_guidance(
     if local_legacy + remote_legacy == 0 {
         return;
     }
+    let command = format!(
+        "agent-sync migrate codex {} --local-root {} --remote-root {}",
+        crate::core::shell_word(&report.peer),
+        crate::core::shell_word(&local.to_string_lossy()),
+        crate::core::shell_word(remote_root)
+    );
+    report.migration_command = Some(command.clone());
+    report
+        .notes
+        .push(format!("Inspect both endpoints (read-only): {command}"));
+    report.notes.push(format!(
+        "After finishing Codex writers, back up and migrate both endpoints: {command} --apply"
+    ));
+    report.notes.push("Migration does not synchronize content. Rerun the original sync command without --apply afterwards; memory choices are handled by sync. Preserve any --config/--ssh/--cache-dir overrides in the migration commands.".into());
     report.notes.push(format!(
         "Codex history migration required: {} mixed-format sessions (local legacy={local_legacy}, remote legacy={remote_legacy}); synchronization is blocked before conflict choices, including local/remote strategies",
         local_legacy + remote_legacy,

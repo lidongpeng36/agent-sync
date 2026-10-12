@@ -60,15 +60,15 @@ fn help_documents_read_only_default() {
 fn remote_helper_negotiates_the_typed_protocol() {
     let output = Command::cargo_bin("agent-sync")
         .unwrap()
-        .args(["__remote", "--protocol", "8"])
+        .args(["__remote", "--protocol", "9"])
         .write_stdin("{\"op\":\"ping\"}\n")
         .output()
         .unwrap();
     assert!(output.status.success());
     let response: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(response["protocol"], 8);
+    assert_eq!(response["protocol"], 9);
     assert_eq!(response["ok"], true);
-    assert_eq!(response["value"]["protocol"], 8);
+    assert_eq!(response["value"]["protocol"], 9);
     assert!(response["value"]["executable_sha256"].as_str().is_some());
 }
 
@@ -76,12 +76,12 @@ fn remote_helper_negotiates_the_typed_protocol() {
 fn remote_helper_rejects_an_old_protocol() {
     Command::cargo_bin("agent-sync")
         .unwrap()
-        .args(["__remote", "--protocol", "7"])
+        .args(["__remote", "--protocol", "8"])
         .write_stdin("{\"op\":\"ping\"}\n")
         .assert()
         .failure()
         .stderr(predicate::str::contains(
-            "unsupported protocol 7; expected 8",
+            "unsupported protocol 8; expected 9",
         ));
 }
 
@@ -382,6 +382,11 @@ for line in sys.stdin:
         assert!(notes.contains("remote legacy=1"));
         assert!(notes.contains(remote.to_str().unwrap()));
         assert!(notes.contains("codex migrate-rollouts --apply"));
+        let command = plan["migration_command"].as_str().unwrap();
+        assert!(command.starts_with("agent-sync migrate codex "));
+        assert!(command.contains("--local-root"));
+        assert!(command.contains("--remote-root"));
+        assert!(command.contains(remote.to_str().unwrap()));
         assert_eq!(
             fs::read_to_string(local.join(&rel)).unwrap(),
             format!("{first}\n{setting}\n")

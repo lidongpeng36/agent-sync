@@ -341,6 +341,8 @@ pub struct PlanReport {
     pub resources: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conflict_strategy: Option<ConflictStrategy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub migration_command: Option<String>,
     pub local_additions: usize,
     pub remote_additions: usize,
     pub advances: usize,
@@ -460,7 +462,18 @@ impl PlanReport {
         });
         writeln!(output, "next steps:").unwrap();
         if has_history_migration {
-            writeln!(output, "  complete official Codex migration on the endpoint roots listed above, then rerun the same sync command without --apply").unwrap();
+            let command = self
+                .migration_command
+                .clone()
+                .unwrap_or_else(|| format!("agent-sync migrate codex {}", shell_word(&self.peer)));
+            writeln!(output, "  inspect migration (read-only): {command}").unwrap();
+            writeln!(
+                output,
+                "  finish Codex writers, then back up and migrate: {command} --apply"
+            )
+            .unwrap();
+            writeln!(output, "  preserve your --config/--ssh/--cache-dir overrides; use --thread <UUID> to limit migration").unwrap();
+            writeln!(output, "  after migration, rerun the original sync command without --apply, then review content choices").unwrap();
             writeln!(
                 output,
                 "  content choices are deferred until history formats match"
@@ -528,6 +541,19 @@ impl PlanReport {
             OutputFormat::Human => print!("{}", self.render_human()),
         }
         Ok(())
+    }
+}
+
+/// Quote one display-only POSIX shell argument, including spaces and apostrophes.
+pub(crate) fn shell_word(value: &str) -> String {
+    if !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_./:@-".contains(&b))
+    {
+        value.to_owned()
+    } else {
+        format!("'{}'", value.replace('\'', "'\\''"))
     }
 }
 
@@ -1378,11 +1404,18 @@ mod tests {
             ..PlanReport::default()
         };
         let rendered = report.render_human();
-        assert!(rendered.contains("complete official Codex migration"));
+        assert!(rendered.contains("agent-sync migrate codex mini --apply"));
         assert!(rendered.contains("without --apply"));
         assert!(!rendered.contains("resolve per conflict:"));
         assert!(!rendered.contains("-s local"));
         assert!(!rendered.contains("-s remote"));
+    }
+
+    #[test]
+    fn migration_command_arguments_are_shell_quoted() {
+        assert_eq!(shell_word("mini"), "mini");
+        assert_eq!(shell_word("/tmp/Codex's root"), "'/tmp/Codex'\\''s root'");
+        assert_eq!(shell_word("$(touch /tmp/no)"), "'$(touch /tmp/no)'");
     }
 
     #[test]

@@ -14,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use walkdir::WalkDir;
 
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -134,6 +134,23 @@ pub enum Request {
         times: Option<BTreeMap<String, StateTimes>>,
     },
     CodexRuntime,
+    CodexMigrationInspect {
+        root: String,
+        threads: Vec<String>,
+    },
+    CodexMigrationCheck {
+        plan: crate::migration::EndpointPlan,
+    },
+    CodexMigrationBackup {
+        plan: crate::migration::EndpointPlan,
+        stamp: String,
+    },
+    CodexMigrationApply {
+        plan: crate::migration::EndpointPlan,
+    },
+    CodexMigrationVerify {
+        plan: crate::migration::EndpointPlan,
+    },
     CodexCatalog {
         root: String,
         ids: Vec<String>,
@@ -493,6 +510,34 @@ fn dispatch(request: Request) -> Result<Value> {
                 bail!("remote codex runtime check failed");
             }
             Ok(serde_json::json!({"ready":true}))
+        }
+        Request::CodexMigrationInspect { root, threads } => Ok(serde_json::to_value(
+            crate::migration::inspect(&expand_root(&root)?, &threads)?,
+        )?),
+        Request::CodexMigrationCheck { plan } => {
+            crate::migration::revalidate(&plan)?;
+            Ok(serde_json::json!({"ready":true}))
+        }
+        Request::CodexMigrationBackup { plan, stamp } => Ok(serde_json::to_value(
+            crate::migration::backup(&plan, &stamp)?,
+        )?),
+        Request::CodexMigrationApply { plan } => {
+            let journal =
+                crate::state::load_transaction(&crate::state::default_state_root()?, "codex")?
+                    .context("migration requires a prepared transaction and backup")?;
+            if journal.operation != crate::state::TransactionOperation::CodexMigration
+                || journal.phase != crate::state::TransactionPhase::LocalApplied
+                || journal.remote_generation != plan.inventory.generation
+                || Path::new(&journal.remote_backup).parent()
+                    != Some(Path::new(&plan.root).join("sync-backups").as_path())
+                || !Path::new(&journal.remote_backup).is_file()
+            {
+                bail!("migration transaction/backup does not match the approved plan");
+            }
+            Ok(serde_json::to_value(crate::migration::execute(&plan)?)?)
+        }
+        Request::CodexMigrationVerify { plan } => {
+            Ok(serde_json::to_value(crate::migration::verify(&plan)?)?)
         }
         Request::CodexCatalog { root, ids } => {
             let root = expand_root(&root)?;

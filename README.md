@@ -278,7 +278,39 @@ preview reports a **history format mismatch**, summarizes the affected sides,
 and identifies their synchronized roots. Apply stops before interactive choices;
 `-s local`, `-s remote`, and `--yes` do not bypass this migration gate.
 
-For whole-root migration, on **both endpoints** set `CODEX_HOME` to the synchronized
+Use the independent migration command (Codex only):
+
+```console
+agent-sync migrate codex mini                 # inspect both endpoints, read-only
+agent-sync migrate codex mini --apply         # confirm, back up both, then migrate
+agent-sync sync codex mini -s ask             # preview remaining content differences
+agent-sync sync codex mini -s ask --apply      # resolve content choices and synchronize
+```
+
+`migrate` uses the same peer configuration and `--local-root`, `--remote-root`,
+`--ssh`, and `--cache-dir` overrides as sync. Repeat `--thread <UUID>` to restrict
+both endpoints to selected threads; by default it migrates all eligible legacy
+sessions on both endpoints. This avoids introducing mismatches by migrating only
+one whole root. Non-interactive migration requires `--apply --yes`.
+
+Finish Codex tasks and other processes writing either root before applying.
+The command fails closed on active writers, stale plans, unsupported official
+reports, or unfinished transaction journals. It calls the installed official
+`codex migrate-rollouts` with the correct `CODEX_HOME`; update Codex on any endpoint
+where this command is unavailable. Sync never starts migration implicitly.
+
+Before the first migration write, both endpoints retain private local archives
+under `sync-backups/migration-before-<timestamp>.tar.gz` and matching transaction
+journals. Archives include session and memory files plus versioned root SQLite
+files and their WAL/SHM companions; databases are backed up in place, never copied
+between machines. Settings and credentials are excluded. These migration backups
+are retained (ordinary sync retention does not prune them). On failure, the error
+identifies the backups and leaves the journals as a recovery gate; do not remove
+them or blindly retry. Successful migration verifies session identities, paths,
+formats and unchanged unselected content on both endpoints, then clears journals.
+It does not merge memory or establish a sync checkpoint/content baseline.
+
+For manual whole-root migration, on **both endpoints** set `CODEX_HOME` to the synchronized
 root (including any custom `--local-root` or `--remote-root`), then inspect with
 `codex migrate-rollouts`. This command is read-only without `--apply`. Back up
 the roots and finish active writers before running `codex migrate-rollouts --apply`
@@ -330,7 +362,7 @@ used for preview while holding both endpoint locks. An interrupted baseline
 publication leaves mismatching copies unusable; it does not bypass transaction
 recovery. Baseline content travels through the typed helper protocol, separately
 from rsync; preview reports its UTF-8 content size separately from rsync wire
-statistics. The helper protocol is now version 8.
+statistics. The helper protocol is now version 9.
 
 ## Optional memory merge backends
 
@@ -468,7 +500,7 @@ groups are deferred, and previously deferred groups must be reviewed when they
 become inactive. Unchanged reviewed data reuses that durable approval without a
 model call. Preview alone does not publish approval; repeated previews before
 apply can invoke the backend again. Scan checkpoints never authorize skipping
-review. The helper protocol is version 8 for activity exclusions and agent-scoped review baselines.
+review. The helper protocol is version 9 for activity exclusions and agent-scoped review baselines.
 
 Protocol references: [OpenCode CLI](https://opencode.ai/docs/cli/),
 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create),
